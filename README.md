@@ -9,6 +9,7 @@
 - [5.UrlSearchParameters — Changer les couleurs avec un paramètre d'URL](#lesson-5-urlsearchparameters)
 - [6.BasicFirebaseConnection — Connecter Vite à Firebase et échanger des messages](#lesson-6-basicfirebaseconnection)
 - [7.RemoteControl — Télécommander les animations d'une autre scène avec Firebase](#lesson-7-remotecontrol)
+- [8.PhysicalController — Piloter et synchroniser un Launchpad MK2 en Web MIDI](#lesson-8-physicalcontroller)
 - [Demo — Six danseurs sous cloche en verre sur une grande plateforme](#lesson-demo)
 - [Home — Tableau de bord visuel sans texte pour ouvrir tous les exemples](#lesson-home)
 
@@ -828,6 +829,95 @@ Suivons l'exemple complet entre deux fenêtres :
 3. La plateforme **orange** (`this.sceneId === "orange"`) reçoit la mise à jour : lorsqu'elle examine sa station `"green"`, elle lit `connections.green.orange.position === "down"`.
 4. Le danseur **vert** se met à danser sur la plateforme **orange**. Vous pouvez aussi enfoncer le bouton **rose** sur `?color=green` sans relâcher le bouton **orange** : chacun reste abaissé jusqu'à un second clic sur lui.
 
+<a id="lesson-8-physicalcontroller"></a>
+
+## 8. Piloter et synchroniser un Launchpad MK2 en Web MIDI
+
+**Objectif :** relier une interface web **Vite** à un contrôleur matériel **Novation Launchpad MK2 13** grâce à l'API **Web MIDI** du navigateur (l'outil qui permet d'échanger des messages musicaux MIDI en direct par câble USB), puis synchroniser les couleurs LED et l'état des boutons dans les deux sens.
+
+L'application fonctionne aussi à la souris si aucun contrôleur physique n'est branché. Utilisez **Chrome** ou **Edge** et acceptez l'autorisation MIDI avec **SysEx** (_System Exclusive_, des messages spéciaux propres au fabricant qui pilotent directement la disposition et les couleurs RGB des LEDs).
+
+![Interface de contrôle du Launchpad MK2 13 avec les six rangées de scènes (pads 29 à 79 à droite) et leurs six boutons colorés par ligne connectés à Firebase.](docs/images/8.PhysicalController/apercu.png)
+
+_Les boutons ronds `79, 69, 59, 49, 39, 29` à droite identifient chacune des six scènes de `Demo` (`orange`, `pink`, `green`, `blue`, `red`, `black` représenté en blanc), tandis que les six pads à leur gauche émulent les six boutons de cette scène dans Firebase._
+
+### 1. Lancer la demo
+
+Branchez le **Launchpad MK2** en USB, puis depuis la racine du dépôt :
+
+```sh
+cd 8.PhysicalController
+npm ci
+npm run dev
+```
+
+Ouvrez l'adresse locale affichée par Vite dans **Chrome** ou **Edge**, puis cliquez sur **Autoriser** lorsque le navigateur demande l'accès aux périphériques MIDI (SysEx).
+
+### 2. Fichiers principaux
+
+| Fichier | Rôle |
+| --- | --- |
+| [index.html](8.PhysicalController/index.html) | Structure la barre d'état MIDI, les réglages (`Edit Mode`, `Disposition`, `Couleur LED`, `Play all / Stop all`), le châssis Launchpad et l'inspecteur. |
+| [config/firebaseConfig.js](8.PhysicalController/config/firebaseConfig.js) | Initialise Firebase Realtime Database sur le chemin partagé `connections` utilisé par `Demo` (`sendData`, `updateData`, `listenToData`). |
+| [src/RemoteControl.js](8.PhysicalController/src/RemoteControl.js) | Écoute `connections` en temps réel et envoie les ordres unitaires ou groupés (`send`, `sendBatch`) sous `connections/<sceneId>/<target>` (`"down"` / `"up"`). |
+| [src/main.js](8.PhysicalController/src/main.js) | Charge le style, démarre `App` et nettoie les écouteurs au rechargement à chaud. |
+| [src/LaunchpadMidi.js](8.PhysicalController/src/LaunchpadMidi.js) | Gère la connexion Web MIDI, la sélection automatique du port `Launchpad MK2 13` et les événements de statut. |
+| [src/MidiMessageParser.js](8.PhysicalController/src/MidiMessageParser.js) | Normalise les noms de ports et décode les paquets d'octets MIDI entrants (`Note On`, `Note Off`, `CC`). |
+| [src/LaunchpadLedProtocol.js](8.PhysicalController/src/LaunchpadLedProtocol.js) | Construit et envoie les commandes matérielles des LEDs (`Note On` / `CC`, SysEx RGB `0x0B` par tranches de 64 et changement de disposition `0x22`). |
+| [src/LaunchpadConfig.js](8.PhysicalController/src/LaunchpadConfig.js) | Regroupe la palette de 6 couleurs (`LAUNCHPAD_COLORS`), la correspondance des rangées (`SCENE_ROW_COLORS`), le raccourci `PLAY_ALL_CC_CODE` (`104`) et les formules de notes (`Session` / `User 1`). |
+| [src/LaunchpadControl.js](8.PhysicalController/src/LaunchpadControl.js) | Encapsule un bouton individuel de la grille 9×9 (élément DOM, écouteurs souris/clavier et états lumineux `setPresetColor`, `setState`, `setBlinkPhase`, `reset`). |
+| [src/LaunchpadView.js](8.PhysicalController/src/LaunchpadView.js) | Construit et coordonne la grille 9×9 d'instances `LaunchpadControl`. |
+| [src/App.js](8.PhysicalController/src/App.js) | Coordonne `Edit Mode`, le clignotement asynchrone en mode `Play`, la bascule `Play all / Stop all` (`CC 104`), Firebase et le journal MIDI. |
+| [src/style.css](8.PhysicalController/src/style.css) | Dessine le boîtier sombre du Launchpad, le halo lumineux des pads et les cartes d'inspection. |
+| [package.json](8.PhysicalController/package.json) | Déclare `firebase`, `vite` et les scripts `dev`, `build` et `preview`. |
+
+### 3. Connecter le contrôleur et décoder les messages (`src/LaunchpadMidi.js` et `src/MidiMessageParser.js`)
+
+La méthode `connect()` de [src/LaunchpadMidi.js](8.PhysicalController/src/LaunchpadMidi.js) demande `navigator.requestMIDIAccess({ sysex: true })`, avec un repli automatique sans SysEx si nécessaire, puis sélectionne le port correspondant à `"Launchpad MK2 13"`.
+
+Chaque appui ou relâchement physique envoie trois octets décodés par `MidiMessageParser.parsePacket()` dans [src/MidiMessageParser.js](8.PhysicalController/src/MidiMessageParser.js) :
+
+- **Pads carrés et boutons ronds de droite (`Note On` `0x90` / `Note Off` `0x80`) :** l'octet `data1` identifie le numéro de note (`11–89` en disposition `Session`, `36–107` en `User 1`) et `data2` vaut `127` à l'appui puis `0` au relâchement.
+- **Rangée supérieure de 8 boutons ronds (`Control Change` `0xB0`) :** `data1` vaut `104` à `111` et `data2` vaut `127` ou `0`.
+
+### 4. Faire correspondre les couleurs LED à l'interface (`src/LaunchpadConfig.js` et `src/LaunchpadLedProtocol.js`)
+
+Sur le Launchpad MK2, un simple numéro de vélocité renvoie à une table fixe de 128 teintes qui peut s'écarter des couleurs CSS de la page. Dans [src/LaunchpadConfig.js](8.PhysicalController/src/LaunchpadConfig.js), chaque entrée de `LAUNCHPAD_COLORS` combine donc un index de palette calibré (`velocity`) et un triplet **RGB 6 bits** (`rgb`, valeurs de `0` à `63` par composante) :
+
+```js
+export const LAUNCHPAD_COLORS = [
+  { id: "orange", firebaseId: "orange", label: "Orange", velocity: 96, rgb: [63, 18, 0], hex: "#e88b35" },
+  { id: "pink", firebaseId: "pink", label: "Rose", velocity: 56, rgb: [63, 10, 24], hex: "#f078a8" },
+  { id: "green", firebaseId: "green", label: "Vert", velocity: 21, rgb: [8, 63, 6], hex: "#7ec96a" },
+  { id: "blue", firebaseId: "blue", label: "Bleu", velocity: 41, rgb: [2, 16, 63], hex: "#3a86e8" },
+  // ...
+];
+```
+
+Dans `sendLed()` de [src/LaunchpadLedProtocol.js](8.PhysicalController/src/LaunchpadLedProtocol.js), l'application envoie d'abord le message standard (`Note On` ou `CC` sur le canal actif), puis — lorsque SysEx est autorisé — la commande officielle **SysEx RGB (`0x0B`)** du Launchpad MK2 :
+
+```js
+output.send([...SYSEX_HEADER, 0x0b, ledIndex & 0x7f, r, g, b, 0xf7]);
+```
+
+`ledIndex` utilise toujours la numérotation `Session` (`11–89` et `104–111`), ce qui garantit la bonne teinte et le bon emplacement sur le matériel quelle que soit la disposition (`Session` ou `User 1`) ou le canal MIDI choisi dans le _bootloader_.
+
+### 5. Émuler les six scènes de `Demo` avec Firebase (`Edit Mode` et `Play Mode`)
+
+Dans [src/LaunchpadConfig.js](8.PhysicalController/src/LaunchpadConfig.js), [src/LaunchpadView.js](8.PhysicalController/src/LaunchpadView.js) et [src/App.js](8.PhysicalController/src/App.js), six rangées reproduisent l'ensemble des plateformes de [Demo](#lesson-demo) (la couleur **Blanc** remplaçant le **Noir** sur les LEDs) :
+
+- **Boutons ronds de scène à droite (`79, 69, 59, 49, 39, 29`) :** chaque bouton définit le paramètre `?color=...` de la rangée située à sa gauche (`79` = `orange`, `69` = `pink`, `59` = `green`, `49` = `blue`, `39` = `red`, `29` = `white` pour `?color=black`).
+- **Six boutons par ligne (colonnes `1` à `6` à gauche de `79..29`) :** sur chaque rangée, les six pads représentent les six boutons de couleur de cette scène (`orange`, `pink`, `green`, `blue`, `red`, `white` $\rightarrow$ `black`).
+- **Mode `Edit` (`this.editMode === true`) :** activez **Edit Mode** (`Edit`), choisissez une des six teintes dans **Couleur LED** (ou en appuyant directement sur l'un des six boutons de scène `79..29`) et appuyez sur n'importe quel pad pour placer cette couleur (`presetColor`, sauvegardée dans `localStorage`). Appuyer à nouveau sur un pad qui possède déjà la couleur active l'éteint (`EDIT (Effacé)`), ce qui permet de déplacer librement chaque couleur sur la ligne ; le bouton **Éteindre tout** efface tous les pads éditables tout en conservant les six témoins de scène `79..29`.
+- **Mode `Play` (`this.editMode === false`) et pont Firebase :**
+  - Chaque bouton pré-coloré conserve sa teinte fixe au repos (`FIXE (OFF)`), même après réception d'une valeur MIDI `0` au relâchement physique.
+  - Appuyer sur un bouton situé à gauche de `79..29` fait basculer son **clignotement asynchrone** (`startControlBlink(control, startedAt)`, horloge `320 ms` propre à chaque bouton dans `this.blinkTimers` avec conservation de sa phase même après un passage en `Edit Mode`) et envoie le message correspondant dans Firebase via `this.remoteControl.send({ sceneId, target, active, date })` sous `connections/<sceneId>/<target>`.
+  - Par exemple, appuyer sur un bouton **Bleu** placé sur la ligne du pad **79 (Orange)** écrit `{ position: "down", target: "blue", ... }` dans `connections/orange/blue`, exactement comme un clic sur le bouton bleu de la scène `Demo/?color=orange`.
+  - Le bouton bascule **Play all / Stop all** (`#playAllToggle`), également associé au bouton rond supérieur **CC 104** (`PLAY_ALL_CC_CODE = 104`) du Launchpad physique ou virtuel, lance d'un seul appui le clignotement asynchrone de tous les boutons pré-colorés de la grille (en allumant la LED de `CC 104` en vert) et envoie simultanément tous les états `"down"` à Firebase via `sendBatch()`, puis repasse en **Stop all** pour tout arrêter (`"up"`) tout en conservant les couleurs fixes sur la grille.
+  - Inversement, `handleRemoteUpdate()` écoute `connections` en direct pour synchroniser l'état clignotant ou fixe sans jamais réinitialiser les horloges des boutons déjà en train de clignoter.
+
+**À vérifier :** ouvrez `Demo` dans un autre onglet (par exemple `?color=blue`), puis en mode **Play** appuyez sur le bouton **Bleu** (`74`) de la ligne **79 (Orange)** sur le Launchpad physique ou virtuel : le pad `74` se met à clignoter et le danseur orange s'anime aussitôt dans la scène `Demo/?color=blue`.
+
 <a id="lesson-demo"></a>
 
 ## Demo
@@ -960,3 +1050,7 @@ this.grooveMesh.position.y = 0.002;
 
 - `polygonOffset` évite tout scintillement (_z-fighting_) entre la rainure et la surface de la dalle lors du zoom.
 - Comme la rainure est un objet opaque rendu avant la passe de transparence, sa moitié arrière reste visible à travers la cloche, ce qui donne l'impression que le verre est encastré dans le sol.
+
+## Group
+
+1. Diego, Malik, Tanguy / green 2. Timo, Helena, Mathias / blanc-noir 3. Alexander, Luna / rose 4. Malcom , Rocio / bleu 5. Davia , José / orange 6. Alessia, Nora, Phil / rouge
