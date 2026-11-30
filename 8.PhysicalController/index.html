@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>8.PhysicalController — Launchpad MK2 13</title>
+  </head>
+  <body>
+    <main id="app">
+      <header class="topbar">
+        <div class="title-block">
+          <p class="eyebrow">Web MIDI · Moniteur matériel</p>
+          <h1>Launchpad MK2 13</h1>
+        </div>
+
+        <div class="connection-bar">
+          <div id="midiStatus" class="status-pill" data-state="searching" role="status" aria-live="polite">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span id="midiStatusText">Recherche de Launchpad MK2 13…</span>
+          </div>
+
+          <label class="select-field" for="portSelect">
+            <span>Port MIDI</span>
+            <select id="portSelect" aria-label="Sélectionner le port MIDI"></select>
+          </label>
+
+          <button id="reconnectBtn" type="button" class="secondary-btn">
+            Reconnecter
+          </button>
+        </div>
+      </header>
+
+      <section class="toolbar" aria-label="Réglages du contrôleur">
+        <div class="tool-group">
+          <span class="tool-label" id="editModeLabel">Edit Mode</span>
+          <button
+            id="editModeToggle"
+            type="button"
+            class="switch-btn switch-edit"
+            role="switch"
+            aria-checked="false"
+            aria-labelledby="editModeLabel"
+          >
+            <span class="switch-track" aria-hidden="true">
+              <span class="switch-thumb"></span>
+            </span>
+            <span id="editModeStateText" class="switch-text">Play</span>
+          </button>
+        </div>
+
+        <div class="tool-group">
+          <span class="tool-label">Disposition</span>
+          <div class="segmented" role="group" aria-label="Disposition des notes">
+            <button type="button" class="segment-btn is-active" data-layout="session">
+              Session (11–89)
+            </button>
+            <button type="button" class="segment-btn" data-layout="drum">
+              User 1 (36–107)
+            </button>
+          </div>
+        </div>
+
+        <div class="tool-group">
+          <span class="tool-label">Couleur LED</span>
+          <div id="colorPalette" class="swatch-row" role="radiogroup" aria-label="Couleur de retour LED"></div>
+        </div>
+
+        <div class="tool-actions">
+          <button
+            id="playAllToggle"
+            type="button"
+            class="secondary-btn toggle-all-btn"
+            aria-pressed="false"
+            title="Play all / Stop all (raccourci Launchpad : CC 104)"
+          >
+            <span class="toggle-all-dot" aria-hidden="true"></span>
+            <span id="playAllStateText">Play all</span>
+          </button>
+          <button id="testWaveBtn" type="button" class="secondary-btn">
+            Tester les LEDs
+          </button>
+          <button id="clearPadsBtn" type="button" class="secondary-btn">
+            Éteindre tout
+          </button>
+        </div>
+      </section>
+
+      <section class="workspace">
+        <div class="hardware-panel">
+          <div class="launchpad-chassis" id="launchpadChassis">
+            <div class="chassis-header">
+              <span class="brand-mark">NOVATION · LAUNCHPAD MK2</span>
+              <span class="device-tag" id="deviceBadge">ID 13</span>
+            </div>
+            <div id="launchpadGrid" class="launchpad-grid" role="group" aria-label="Grille Launchpad MK2"></div>
+          </div>
+          <p class="hint">
+            Appuyez sur les pads physiques du <strong>Launchpad MK2 13</strong> ou cliquez directement sur la grille pour prévisualiser et envoyer le retour LED.
+          </p>
+        </div>
+
+        <aside class="inspector-panel" aria-label="Inspecteur MIDI en direct">
+          <section class="card">
+            <div class="card-header">
+              <h2>Dernier événement</h2>
+              <span id="lastDirection" class="badge badge-neutral">En attente</span>
+            </div>
+
+            <div class="telemetry-grid">
+              <div class="metric">
+                <span class="metric-label">Contrôle</span>
+                <strong id="metricControl">—</strong>
+              </div>
+              <div class="metric">
+                <span class="metric-label">État</span>
+                <strong id="metricState">—</strong>
+              </div>
+              <div class="metric">
+                <span class="metric-label">Message</span>
+                <strong id="metricMessage">—</strong>
+              </div>
+              <div class="metric">
+                <span class="metric-label">Vélocité / Valeur</span>
+                <strong id="metricVelocity">—</strong>
+              </div>
+              <div class="metric metric-wide">
+                <span class="metric-label">Octets MIDI (Déc / Hex)</span>
+                <code id="metricBytes">[ — ]</code>
+              </div>
+            </div>
+          </section>
+
+          <section class="card">
+            <div class="card-header">
+              <h2>Pads actifs</h2>
+              <span id="activeCount" class="badge badge-count">0 actif</span>
+            </div>
+            <div id="activePadsList" class="active-chips">
+              <span class="empty-note">Aucun pad maintenu ou verrouillé.</span>
+            </div>
+          </section>
+
+          <section class="card log-card">
+            <div class="card-header">
+              <h2>Journal MIDI</h2>
+              <button id="clearLogBtn" type="button" class="ghost-btn">Vider</button>
+            </div>
+            <ol id="midiLog" class="midi-log" aria-live="off">
+              <li class="log-empty">En attente de messages MIDI…</li>
+            </ol>
+          </section>
+        </aside>
+      </section>
+    </main>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
